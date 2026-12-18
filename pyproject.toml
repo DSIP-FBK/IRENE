@@ -41,13 +41,14 @@ eval = [
 ]
 # DGMR baseline
 dgmr = [
-    "tensorflow>=2.20.0",
+    "tensorflow[and-cuda]>=2.20.0",
     "tensorflow-hub>=0.16.1",
     "setuptools<81",  # tensorflow-hub imports pkg_resources, removed in setuptools 81
 ]
 notebooks = [
     "jupyterlab>=4.5.5",
     "matplotlib>=3.10.8",
+    "pyproj>=3.7",
 ]
 
 [project.scripts]
