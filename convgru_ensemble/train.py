@@ -203,12 +203,14 @@ def train(cfg: fdl.Config) -> None:
     if cfg.compile_model:
         model = torch.compile(model, dynamic=True)
 
-    if cfg.checkpoint_path:
+    if cfg.checkpoint_path is not None:
+        if not os.path.isfile(cfg.checkpoint_path):
+            raise FileNotFoundError(f"checkpoint_path: no such file: {cfg.checkpoint_path!r}")
         trainer.strategy.strict_loading = False  # a resumed GAN run may add a spectral loss
     trainer.fit(model, datamodule=datamodule, ckpt_path=cfg.checkpoint_path)
-    trainer.test(model, datamodule=datamodule, ckpt_path="best")
     print(f"Best val: {callbacks['checkpoint_val'].best_model_path}")
     print(f"Best train: {callbacks['checkpoint_train'].best_model_path}")
+    trainer.test(model, datamodule=datamodule, ckpt_path="best")
 
 
 def main(argv: list[str]) -> None:
