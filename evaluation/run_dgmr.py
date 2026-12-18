@@ -5,10 +5,11 @@ DGMR takes 4 input frames: the last 4 of IRENE's 6. It returns 22 frames (4 reco
 90 min); the 18 leads are kept. Context frames are converted to rain rate and set to 0 below 0.037 mm/h.
 
     python models/download_pretrained_models.py --dgmr
-    python evaluation/run_dgmr.py --out inference_out/DGMR.zarr
+    cd evaluation
+    uv run --no-project --python 3.13 --with-requirements requirements-dgmr.txt python run_dgmr.py --out DGMR.zarr
 
-Needs ``tensorflow`` and ``tensorflow-hub``. Resumes an interrupted run. Inputs are read without torch, which
-crashes when loaded in the same process as TensorFlow.
+Runs outside the project environment, from requirements-dgmr.txt: TensorFlow and PyTorch need different CUDA
+libraries, and torch crashes when loaded in the same process as TensorFlow. Resumes an interrupted run.
 """
 
 import os

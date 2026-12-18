@@ -43,7 +43,7 @@ variants, the STEPS and DGMR baselines and the verification behind the paper's f
 git clone https://github.com/DSIP-FBK/IRENE.git && cd IRENE
 uv sync                    # model, training and inference
 uv sync --extra eval       # + verification, STEPS and figures (pysteps has no macOS wheels)
-uv sync --extra dgmr       # + DGMR baseline (TensorFlow)
+# the DGMR baseline runs in its own environment (see Evaluation): TensorFlow and PyTorch need different CUDA
 ```
 
 ## Use the pretrained models
@@ -109,7 +109,8 @@ python run_irene.py --variant irene --out ../inference_out/IRENE.zarr --obs ../i
 python run_irene.py --variant irene-gan --out ../inference_out/IRENE-GAN.zarr
 python run_irene.py --variant irene-gan-rapsd --out ../inference_out/IRENE-GAN-RAPSD.zarr
 python run_steps.py --out ../inference_out/STEPS.zarr
-python run_dgmr.py --out ../inference_out/DGMR.zarr          # after models/download_pretrained_models.py --dgmr
+uv run --no-project --python 3.13 --with-requirements requirements-dgmr.txt \
+    python run_dgmr.py --out ../inference_out/DGMR.zarr     # after models/download_pretrained_models.py --dgmr
 
 python verify.py --obs ../inference_out/obs.zarr --out ../tables --models \
     IRENE=../inference_out/IRENE.zarr,IRENE-GAN=../inference_out/IRENE-GAN.zarr,IRENE-GAN-RAPSD=../inference_out/IRENE-GAN-RAPSD.zarr,STEPS=../inference_out/STEPS.zarr,DGMR=../inference_out/DGMR.zarr
