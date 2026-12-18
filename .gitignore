@@ -1,0 +1,26 @@
+# data, models and outputs
+data/*
+!data/*.py
+!data/test_index.csv
+models/*
+!models/*.py
+logs/
+inference_out/
+tables/
+figures/
+*.ckpt
+*.zarr/
+*.nc
+!examples/*.nc
+
+# python
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store
+.env
