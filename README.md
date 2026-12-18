@@ -23,6 +23,10 @@ variants, the STEPS and DGMR baselines and the verification behind the paper's f
 | IRENE-GAN | afCRPS + 3-D PatchGAN | `irene-gan/` |
 | IRENE-GAN-RAPSD | IRENE-GAN + windowed RAPSD loss | `irene-gan-rapsd/` |
 
+<p align="center"><img src="assets/forecast.gif" width="560" alt="One-hour forecasts of the three variants on the sample data"></p>
+<p align="center"><em>Next-hour forecast from the sample data, one ensemble member per variant
+(<a href="notebooks/example_forecast.ipynb">notebook</a>).</em></p>
+
 ```
 @article{irene2026,
   author  = {Camilletti, Alessandro and Franch, Gabriele and Tomasi, Elena and Coviello, Luca and Cristoforetti, Marco},
@@ -56,8 +60,8 @@ model = RadarLightningModel.from_pretrained(variant="irene")  # or "irene-gan", 
 forecast = model.predict(past_rain_rate, forecast_steps=12, ensemble_size=10)  # (members, steps, H, W)
 ```
 
-See [notebooks/example_forecast.ipynb](notebooks/example_forecast.ipynb). To keep local copies of the checkpoints,
-run `python models/download_pretrained_models.py`.
+[notebooks/example_forecast.ipynb](notebooks/example_forecast.ipynb) runs the three variants on the sample data and
+writes the animation above. To keep local copies of the checkpoints, run `python models/download_pretrained_models.py`.
 
 ## Data
 
