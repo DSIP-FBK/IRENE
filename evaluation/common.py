@@ -7,11 +7,8 @@ import numpy as np
 import pandas as pd
 import zarr
 from numcodecs import Blosc
-from torch.utils.data import DataLoader
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from convgru_ensemble.datamodule import TimeIndexedRadarDataset
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ZARR_PATH = os.path.join(REPO, "data", "italian-radar-dpc-sri.zarr")
@@ -28,8 +25,12 @@ def test_loader(
     num_workers: int = 8,
     cache_frames: int = 0,
     max_samples: int | None = None,
-) -> DataLoader:
+):
     """The paper's 17,950 test samples: 6 past + 24 future frames, normalized reflectivity, in index order."""
+    from torch.utils.data import DataLoader
+
+    from convgru_ensemble.datamodule import TimeIndexedRadarDataset
+
     dataset = TimeIndexedRadarDataset(zarr_path, index_csv, steps=PAST_STEPS + FUTURE_STEPS, cache_frames=cache_frames)
     if max_samples is not None:
         dataset.frames = dataset.frames[:max_samples]

@@ -7,22 +7,24 @@ DGMR takes 4 input frames: the last 4 of IRENE's 6. It returns 22 frames (4 reco
     python models/download_pretrained_models.py --dgmr
     python evaluation/run_dgmr.py --out inference_out/DGMR.zarr
 
-Needs ``tensorflow`` and ``tensorflow-hub``. Resumes an interrupted run.
+Needs ``tensorflow`` and ``tensorflow-hub``. Resumes an interrupted run. Inputs are read without torch, which
+crashes when loaded in the same process as TensorFlow.
 """
 
 import os
 
 import fire
 import numpy as np
+import pandas as pd
 import tensorflow as tf
 import tensorflow_hub as hub
-from common import PAST_STEPS, RAIN_THR_MMH, REPO, TEST_INDEX, ZARR_PATH, open_forecast_zarr, test_loader
+import xarray as xr
+from common import PAST_STEPS, RAIN_THR_MMH, REPO, TEST_INDEX, ZARR_PATH, open_forecast_zarr
 from tqdm import tqdm
-
-from convgru_ensemble.utils import normalized_to_rainrate
 
 DGMR_CONTEXT = 4
 DGMR_LEADS = 18
+RR_MAX = (1e6 / 200) ** (1 / 1.6)  # 60 dBZ, the upper clip of the preprocessing
 
 
 @tf.function
@@ -43,25 +45,25 @@ def main(
     zarr_path: str = ZARR_PATH,
     index_csv: str = TEST_INDEX,
     ensemble_size: int = 10,
-    batch_size: int = 8,
-    num_workers: int = 8,
-    cache_frames: int = 0,
     max_samples: int | None = None,
 ):
     module = hub.load(dgmr_path)
-    loader = test_loader(zarr_path, index_csv, batch_size, num_workers, cache_frames, max_samples)
-    pred, start = open_forecast_zarr(out, len(loader.dataset), ensemble_size, DGMR_LEADS, index_csv)
+    index = pd.read_csv(index_csv, parse_dates=["time"]).iloc[:max_samples]
+    rr = xr.open_zarr(zarr_path)["RR"]
+    times = pd.DatetimeIndex(rr["time"].values)
+    pred, start = open_forecast_zarr(out, len(index), ensemble_size, DGMR_LEADS, index_csv)
 
-    for i, batch in enumerate(tqdm(loader, desc="DGMR")):
-        lo = i * batch_size
-        data = batch["data"]
-        if lo + len(data) <= start:
+    for i, (t, x, y) in enumerate(tqdm(index.itertuples(index=False), total=len(index), desc="DGMR")):
+        if i < start:
             continue
-        context = normalized_to_rainrate(data[:, PAST_STEPS - DGMR_CONTEXT : PAST_STEPS, 0].numpy())
-        context = np.where(context >= RAIN_THR_MMH, context, 0.0).astype(np.float32)[..., np.newaxis]
-        context = tf.constant(context)
-        members = [_sample(module, context).numpy()[..., 0] for _ in range(ensemble_size)]
-        pred[lo : lo + len(data)] = np.stack(members, axis=1)
+        context = np.zeros((DGMR_CONTEXT, 256, 256), np.float32)  # a slot missing from Zenodo stays dry
+        for k in range(DGMR_CONTEXT):
+            z = times.get_indexer([t + pd.Timedelta(minutes=5 * (PAST_STEPS - DGMR_CONTEXT + k))])[0]
+            if z >= 0:
+                context[k] = rr[z, x : x + 256, y : y + 256].values
+        context = np.where(context >= RAIN_THR_MMH, np.minimum(context, RR_MAX), 0.0)  # NaN -> 0
+        context = tf.constant(context[np.newaxis, ..., np.newaxis], dtype=tf.float32)
+        pred[i] = np.stack([_sample(module, context).numpy()[0, ..., 0] for _ in range(ensemble_size)])
 
 
 if __name__ == "__main__":
