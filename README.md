@@ -114,7 +114,7 @@ uv run --no-project --python 3.13 --with-requirements requirements-dgmr.txt \
 
 python verify.py --obs ../inference_out/obs.zarr --out ../tables --models \
     IRENE=../inference_out/IRENE.zarr,IRENE-GAN=../inference_out/IRENE-GAN.zarr,IRENE-GAN-RAPSD=../inference_out/IRENE-GAN-RAPSD.zarr,STEPS=../inference_out/STEPS.zarr,DGMR=../inference_out/DGMR.zarr
-python paper_figures.py --tables-dir ../tables --out ../figures          # Figs. 4-7
+python paper_figures.py --tables-dir ../tables --out ../figures --rescale-obs  # Figs. 4-7
 python forecast_comparison.py --obs ../inference_out/obs.zarr --out ../figures --models IRENE=...,STEPS=...   # Fig. 3
 ```
 

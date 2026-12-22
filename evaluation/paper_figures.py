@@ -1,6 +1,7 @@
 """Paper Figs. 4-7 (mae.pdf, crps.pdf, rkh.pdf, rpsd_leadtime_3x3.pdf) from the tables written by verify.py.
 
   python evaluation/paper_figures.py --tables-dir tables --out figures [--file-suffix S] [--font-dir DIR]
+                                     [--rescale-obs]
 
 Tables from the original paper scripts (groups convGRU, convGRU-GAN, ...) are read too.
 
@@ -11,6 +12,8 @@ Definitions:
   RAPSD     : psd = psd_sum / n (mean over samples). Observation line in the spectra panels = mean over lead
               times. Time Average = mean over the lead times each model has (DGMR: 18, i.e. 90 min).
   Excess    : 10 log10(psd_model(tau, k) / psd_obs(tau, k)) at the radial bin nearest 74, 16 and 4 km.
+  --rescale-obs (paper Fig. 7): spectra panels only, each lead scaled by mean_tau psd_obs / psd_obs(tau),
+              so the distance from the black line is the excess power. The bottom row is unchanged.
 """
 
 import argparse
@@ -30,6 +33,7 @@ p = argparse.ArgumentParser()
 p.add_argument("--tables-dir", required=True)
 p.add_argument("--file-suffix", default="")
 p.add_argument("--out", required=True)
+p.add_argument("--rescale-obs", action="store_true", help="Fig. 7 top rows: scale each lead by mean_obs/obs(lead)")
 p.add_argument("--font-dir", default=None, help="folder with Libertinus OTFs (paper font); else serif fallback")
 a = p.parse_args()
 os.makedirs(a.out, exist_ok=True)
@@ -169,16 +173,19 @@ gs = fig.add_gridspec(2, 1, height_ratios=[2, 1.05])
 top = gs[0].subgridspec(2, 3).subplots(sharex=True, sharey=True)
 bot = gs[1].subgridspec(1, 3).subplots(sharex=True, sharey=True)
 obs_mean = DB(np.nanmean(psd["obs"], axis=0))
+# spectra panels only: optionally remove the mask-driven change of the observed spectrum with lead time
+G = np.nanmean(psd["obs"], axis=0) / psd["obs"] if a.rescale_obs else np.ones_like(psd["obs"])
+spec = {k: psd[k] * G for k, _ in MODELS}
 for ax, (k, lab) in zip(top.flat, MODELS, strict=False):
     for i, lt in enumerate(LEADS):
-        if not np.isnan(psd[k][i]).all():
-            ax.plot(scale, DB(psd[k][i]), color=cmap(norm(lt)), lw=1)
+        if not np.isnan(spec[k][i]).all():
+            ax.plot(scale, DB(spec[k][i]), color=cmap(norm(lt)), lw=1)
     ax.plot(scale, obs_mean, color="k", lw=2)
     ax.set_title(lab)
 ax = top[1, 2]
 ax.plot(scale, obs_mean, color="k", lw=2, label="Observation")
 for k, lab in MODELS:
-    ax.plot(scale, DB(np.nanmean(psd[k], axis=0)), color=COLOR[k], label=lab)
+    ax.plot(scale, DB(np.nanmean(spec[k], axis=0)), color=COLOR[k], label=lab)
 ax.set_title("Time Average")
 for ax in top.flat:
     ax.set_xscale("log")
