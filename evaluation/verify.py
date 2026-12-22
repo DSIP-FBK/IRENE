@@ -7,8 +7,11 @@ per lead time, accumulated over the test set.
 
 Writes ``tables_verification_{mae,crps,rkh,psd}<suffix>.h5`` with one group per model (and ``obs`` for the PSD):
 ``ae_sum``/``n``, ``CRPS_sum``/``n``, rank counts ``n`` (n_lead, K+1), ``psd_sum``/``n``/``k_centers``.
-Models may have fewer lead times than the observations (DGMR: 18). Values below 0.037 mm/h, and NaN, are set
-to 0 in observations and forecasts alike before scoring. Interrupted runs resume.
+Models may have fewer lead times than the observations (DGMR: 18). Values below 0.037 mm/h are set to 0 in
+observations and forecasts alike. All metrics use a common validity mask: at each lead time a pixel is scored only
+if the observation and every member of every model available at that lead are finite (STEPS leaves NaN where
+advection brings in data from outside the domain). For the PSD, masked pixels are filled with the mean of the valid
+ones. Interrupted runs resume.
 """
 
 import os
@@ -28,7 +31,7 @@ METRICS = ("mae", "crps", "rkh", "psd")
 
 def homogenize(x: np.ndarray) -> np.ndarray:
     x = np.asarray(x, dtype=np.float32)
-    return np.where(x >= RAIN_THR_MMH, x, 0.0)  # NaN compares False -> 0
+    return np.where((x >= RAIN_THR_MMH) | np.isnan(x), x, 0.0)  # NaN stays NaN for the validity mask
 
 
 def hann_psd(field: np.ndarray) -> np.ndarray:
@@ -55,29 +58,51 @@ def radial_psd(field: np.ndarray, which: np.ndarray, k_centers: np.ndarray) -> n
     return 2 * np.pi * k_centers * sums / np.maximum(counts, 1)
 
 
+def validity_mask(obs: np.ndarray, preds: dict[str, np.ndarray]) -> np.ndarray:
+    """(n_lead, H, W) True where the observation and all members of all models available at that lead are finite."""
+    valid = np.isfinite(obs)
+    for p in preds.values():
+        n_lead_m = p.shape[1]
+        valid[:n_lead_m] &= np.isfinite(p).all(axis=0)
+    return valid
+
+
+def fill_masked(field: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Masked pixels -> mean of the valid ones, so that the FFT sees no NaN."""
+    return np.where(valid, field, field[valid].mean() if valid.any() else 0.0)
+
+
 def score_sample(obs: np.ndarray, preds: dict[str, np.ndarray], which, k_centers) -> dict:
     """obs (n_lead, H, W), preds {name: (n_ens, n_lead_m, H, W)} -> per-lead accumulators of one sample."""
     n_lead = obs.shape[0]
-    flat_obs = obs.reshape(n_lead, -1)
-    out = {"psd": {"obs": np.stack([radial_psd(obs[t], which, k_centers) for t in range(n_lead)])}}
+    valid = validity_mask(obs, preds)
+    flat_obs, flat_valid = obs.reshape(n_lead, -1), valid.reshape(n_lead, -1)
+    obs_psd = [radial_psd(fill_masked(obs[t], valid[t]), which, k_centers) for t in range(n_lead)]
+    out = {"psd": {"obs": np.stack(obs_psd)}}
     for m in ("mae", "crps", "rkh"):
         out[m] = {}
     for name, p in preds.items():
         n_ens, n_lead_m = p.shape[:2]
         flat = p.reshape(n_ens, n_lead_m, -1)
-        crps, rkh = [], []
+        crps, rkh, mae = [], [], []
         for t in range(n_lead_m):
+            v = flat_valid[t]
+            f, o = flat[:, t, v], flat_obs[t, v]
             c = CRPS_init()
-            CRPS_accum(c, flat[:, t], flat_obs[t])
+            CRPS_accum(c, f, o)
             crps.append((c["CRPS_sum"], c["n"]))
             r = rankhist_init(n_ens)
-            rankhist_accum(r, flat[:, t], flat_obs[t])
+            rankhist_accum(r, f, o)
             rkh.append(r["n"])
+            mae.append((np.abs(f.mean(axis=0) - o).sum(), v.sum()))
         out["crps"][name] = np.array(crps)
         out["rkh"][name] = np.array(rkh)
-        out["mae"][name] = np.abs(flat.mean(axis=0) - flat_obs[:n_lead_m]).sum(axis=1)
+        out["mae"][name] = np.array(mae)
         out["psd"][name] = np.stack(
-            [np.mean([radial_psd(p[e, t], which, k_centers) for e in range(n_ens)], axis=0) for t in range(n_lead_m)]
+            [
+                np.mean([radial_psd(fill_masked(p[e, t], valid[t]), which, k_centers) for e in range(n_ens)], axis=0)
+                for t in range(n_lead_m)
+            ]
         )
     return out
 
@@ -107,15 +132,15 @@ def init_tables(out_dir, suffix, names, n_lead, n_ens, k_centers, n_pix):
     return paths
 
 
-def accumulate(paths, results, n_pix):
+def accumulate(paths, results):
     for m, path in paths.items():
         with h5py.File(path, "r+") as f:
             for res in results:
                 for name, v in res[m].items():
                     g, nl = f[name], len(v)
                     if m == "mae":
-                        g["ae_sum"][:nl] += v
-                        g["n"][:nl] += n_pix
+                        g["ae_sum"][:nl] += v[:, 0]
+                        g["n"][:nl] += v[:, 1].astype(np.int64)
                     elif m == "crps":
                         g["CRPS_sum"][:nl] += v[:, 0]
                         g["n"][:nl] += v[:, 1].astype(np.int64)
@@ -156,7 +181,7 @@ def main(obs: str, models: str | dict, out: str = "tables", suffix: str = "", ba
         results = Parallel(n_jobs=n_jobs)(
             delayed(score_sample)(o[i], {name: v[i] for name, v in p.items()}, which, k_centers) for i in range(hi - lo)
         )
-        accumulate(paths, results, ny * nx)
+        accumulate(paths, results)
     print("tables:", ", ".join(paths.values()))
 
 
